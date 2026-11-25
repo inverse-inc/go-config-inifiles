@@ -59,13 +59,17 @@ This port replaces Perl-only constructs with idiomatic Go:
 - The tied-hash interface (`$cfg{Section}{param}`) is exposed as explicit
   methods: `Sections`, `Parameters`, `Val`/`Vals`, `NewVal`/`SetVal`/
   `PushVal`/`DelVal`, `AddSection`/`DeleteSection`/`RenameSection`/
-  `CopySection`, etc.
+  `CopySection`, etc. An untied copy of a section (`%h = %{$ini{$s}}`) is
+  `SectionMap(sect)`, and `ToMap()` copies the whole config; both return
+  `map[string][]string` values and exclude default-section parameters.
 - `wantarray` dual-context `val()` becomes `Val` (scalar, joined with `\n`)
   and `Vals` (slice).
 - Errors use returned `error`s; accumulated parse errors are available via
   `Config.Errors() []ParseError`.
 - `-file` accepts an `io.Reader`, `string` path, or `*os.File`; in-memory
-  configs use `NewFromBytes`.
+  configs use `NewFromBytes`. As with Perl's `ReadConfig` on a filehandle or
+  scalar ref, `Reload` re-parses the retained reader/byte contents when no
+  file name is set.
 
 ## Dropped / approximated Perl behaviors
 

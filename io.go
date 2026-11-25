@@ -38,9 +38,15 @@ func (c *Config) Errors() []ParseError {
 	return append([]ParseError(nil), c.errs.errs...)
 }
 
-// Reload re-reads the configured file (if any), discarding in-memory changes.
-// Mirrors Perl's ReadConfig.
+// Reload re-reads the configuration source, discarding in-memory changes.
+// Mirrors Perl's ReadConfig. The source is the file path when one is set
+// (via NewFromFile or SetFileName); otherwise the data originally passed to
+// NewFromReader or NewFromBytes is parsed again. A Config created with New and
+// no file name is reset to its imported data (if any).
 func (c *Config) Reload() error {
+	if c.file == "" && c.hasSource {
+		return c.readFromBytes(c.source)
+	}
 	if c.file == "" {
 		// No file: discard current state, deep-copy imported data, then done.
 		c.errs.reset()

@@ -2,6 +2,7 @@ package inifiles
 
 import (
 	"errors"
+	"io"
 	"os"
 	"strings"
 )
@@ -15,6 +16,8 @@ type Config struct {
 	imported *Config
 
 	file      string // path, "" if none
+	source    []byte // in-memory source (NewFromReader/NewFromBytes), re-parsed by Reload when file is ""
+	hasSource bool
 	fileMode  os.FileMode
 	lineEnds  []byte // detected line ending; reused on write
 	loaded    bool   // whether a read has been performed
@@ -46,20 +49,25 @@ func NewFromFile(path string, opts ...Option) (*Config, error) {
 
 // NewFromReader creates a Config by reading from r. No file path is recorded,
 // so WriteFile will require SetFileName first. The detected line ending (if
-// any) is reused for subsequent writes. r is consumed entirely.
+// any) is reused for subsequent writes. r is consumed entirely and its
+// contents are retained so that Reload re-parses them (mirroring Perl's
+// ReadConfig on a filehandle or scalar ref).
 func NewFromReader(r interface{ Read([]byte) (int, error) }, opts ...Option) (*Config, error) {
-	c := newConfig(opts...)
-	if err := c.readFromReader(r); err != nil {
+	data, err := io.ReadAll(r)
+	if err != nil {
 		return nil, err
 	}
-	return c, nil
+	return NewFromBytes(data, opts...)
 }
 
 // NewFromBytes creates a Config from an in-memory byte slice. Convenience over
-// NewFromReader(bytes.NewReader(b)).
+// NewFromReader(bytes.NewReader(b)). A copy of b is retained so that Reload
+// re-parses it.
 func NewFromBytes(b []byte, opts ...Option) (*Config, error) {
 	c := newConfig(opts...)
-	if err := c.readFromBytes(b); err != nil {
+	c.source = append([]byte{}, b...)
+	c.hasSource = true
+	if err := c.readFromBytes(c.source); err != nil {
 		return nil, err
 	}
 	return c, nil

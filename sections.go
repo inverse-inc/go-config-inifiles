@@ -286,3 +286,33 @@ func copySectionPrefix(member, old, newName string) string {
 	}
 	return member
 }
+
+// SectionMap returns a copy of sect's parameters as a map from parameter name
+// to its values (one element for scalar values, several for multi-valued
+// parameters). It mirrors Perl's untied copy of a tied section
+// (%h = %{$ini{$sect}}): parameters from the default section are not
+// included, and the returned map is independent of the Config. The boolean
+// reports whether the section exists.
+func (c *Config) SectionMap(sect string) (map[string][]string, bool) {
+	s := c.sectionOf(sect)
+	if s == nil {
+		return nil, false
+	}
+	m := make(map[string][]string, len(s.params))
+	for _, p := range s.params {
+		m[p.name] = p.val.slice()
+	}
+	return m, true
+}
+
+// ToMap returns a copy of the whole configuration as a map from section name
+// to SectionMap. The returned maps are independent of the Config. Ordering of
+// sections and parameters is not preserved; use Sections and Parameters when
+// order matters.
+func (c *Config) ToMap() map[string]map[string][]string {
+	out := make(map[string]map[string][]string, len(c.sections))
+	for _, s := range c.sections {
+		out[s.name], _ = c.SectionMap(s.name)
+	}
+	return out
+}
