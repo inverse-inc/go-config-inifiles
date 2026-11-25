@@ -156,12 +156,18 @@ func (c *Config) writeTo(w io.Writer, delta bool) (int64, error) {
 			if p.deleted {
 				continue
 			}
+			if p.val.isNil() {
+				// Undef value (e.g. an empty here-doc): Perl skips it,
+				// comments included, and reports it as deleted in a delta.
+				if delta {
+					b.WriteString(string(c.opts.CommentChar) + " " + p.name + " is deleted")
+					b.WriteString(ors)
+				}
+				continue
+			}
 			for _, cm := range p.comments {
 				b.WriteString(cm)
 				b.WriteString(ors)
-			}
-			if p.val.isNil() {
-				continue
 			}
 			c.writeParam(&b, p, ors)
 		}

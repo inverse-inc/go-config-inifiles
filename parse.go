@@ -318,24 +318,26 @@ func (c *Config) newvalRaw(s *section, parm string, vals []string) {
 	} else if len(vals) == 1 {
 		p.val = singleValue(vals[0])
 	} else {
-		p.val = singleValue("")
+		// No values (an empty here-doc): Perl's `shift @val` stores undef.
+		p.val = value{}
 	}
 	s.addParam(p)
 	c.touchParam(s, p)
 }
 
 // pushRaw appends values to an existing parameter, arrayifying a scalar first.
+// Like Perl's push, it does nothing when there are no values or when the
+// existing value is undef (e.g. it came from an empty here-doc).
 func (c *Config) pushRaw(s *section, p *param, vals []string) {
+	if len(vals) == 0 || p.val.isNil() {
+		return
+	}
 	c.touchParam(s, p)
 	if !p.hasEOT {
 		p.eot = "EOT"
 		p.hasEOT = true
 	}
-	lines := p.val.lines
-	if len(lines) == 0 {
-		lines = []string{""}
-	}
-	p.val.lines = append(lines, vals...)
+	p.val.lines = append(p.val.lines, vals...)
 	p.val.isMulti = true
 }
 

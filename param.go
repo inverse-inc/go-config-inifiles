@@ -34,8 +34,8 @@ func (c *Config) Vals(sect, parm string) ([]string, bool) {
 }
 
 // lookupParamWithFallback finds the parameter in sect, falling back to the
-// default section when missing (and sect != default). Returns nil,false when
-// not found anywhere.
+// default section when missing or undef (and sect != default). Returns
+// nil,false when no defined value is found anywhere.
 func (c *Config) lookupParamWithFallback(sect, parm string) (*param, bool) {
 	if sect == "" || parm == "" {
 		return nil, false
@@ -45,13 +45,13 @@ func (c *Config) lookupParamWithFallback(sect, parm string) (*param, bool) {
 		name = stripPHPTailArray(name)
 	}
 	if s := c.sectionOf(sect); s != nil {
-		if p := s.param(name); p != nil {
+		if p := s.param(name); p != nil && !p.val.isNil() {
 			return p, true
 		}
 	}
 	if c.defaultSect != "" && c.caseify(sect) != c.defaultSect {
 		if s := c.sectionOf(c.defaultSect); s != nil {
-			if p := s.param(name); p != nil {
+			if p := s.param(name); p != nil && !p.val.isNil() {
 				return p, true
 			}
 		}
@@ -124,8 +124,9 @@ func (c *Config) NewVal(sect, parm string, vals ...string) error {
 }
 
 // SetVal sets an existing parameter's value(s). Returns ErrNotFound if the
-// parameter does not already exist (use NewVal to create). An empty sect or
-// parm returns ErrEmptyArg.
+// parameter does not already exist (use NewVal to create) or its value is
+// undef (an empty here-doc), mirroring Perl. An empty sect or parm returns
+// ErrEmptyArg.
 func (c *Config) SetVal(sect, parm string, vals ...string) error {
 	if sect == "" || parm == "" {
 		return ErrEmptyArg
@@ -139,7 +140,7 @@ func (c *Config) SetVal(sect, parm string, vals ...string) error {
 		name = stripPHPTailArray(name)
 	}
 	p := s.param(name)
-	if p == nil {
+	if p == nil || p.val.isNil() {
 		return ErrNotFound
 	}
 	c.touchParam(s, p)
@@ -156,8 +157,9 @@ func (c *Config) SetVal(sect, parm string, vals ...string) error {
 }
 
 // PushVal appends values to an existing multi-valued (or scalar -> array)
-// parameter. Returns ErrNotFound if the parameter does not exist. An empty
-// sect or parm returns ErrEmptyArg. Passing no values is a no-op.
+// parameter. Returns ErrNotFound if the parameter does not exist or its value
+// is undef (an empty here-doc), mirroring Perl. An empty sect or parm returns
+// ErrEmptyArg. Passing no values is a no-op.
 func (c *Config) PushVal(sect, parm string, vals ...string) error {
 	if sect == "" || parm == "" {
 		return ErrEmptyArg
@@ -171,7 +173,7 @@ func (c *Config) PushVal(sect, parm string, vals ...string) error {
 		name = stripPHPTailArray(name)
 	}
 	p := s.param(name)
-	if p == nil {
+	if p == nil || p.val.isNil() {
 		return ErrNotFound
 	}
 	if len(vals) == 0 {
@@ -182,11 +184,7 @@ func (c *Config) PushVal(sect, parm string, vals ...string) error {
 		p.eot = "EOT"
 		p.hasEOT = true
 	}
-	lines := p.val.lines
-	if len(lines) == 0 {
-		lines = []string{""}
-	}
-	p.val.lines = append(lines, vals...)
+	p.val.lines = append(p.val.lines, vals...)
 	p.val.isMulti = true
 	return nil
 }

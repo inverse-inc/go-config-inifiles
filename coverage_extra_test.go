@@ -129,15 +129,18 @@ func TestCoverageReplaceAllEmptyOld(t *testing.T) {
 	}
 }
 
-// newvalRaw stores an empty scalar value when a here-doc is closed immediately
-// (no body lines), exercising the len(vals)==0 branch.
+// newvalRaw stores undef when a here-doc is closed immediately (no body
+// lines), exercising the len(vals)==0 branch; Val then reports not found.
 func TestCoverageNewvalRawEmptyVals(t *testing.T) {
 	cfg, err := NewFromBytes([]byte("[s]\nk= <<EOT\nEOT\n"))
 	if err != nil {
 		t.Fatalf("NewFromBytes: %v", err)
 	}
-	if v, ok := cfg.Val("s", "k"); !ok || v != "" {
-		t.Errorf("Val(s,k) = (%q,%v), want (\"\",true)", v, ok)
+	if v, ok := cfg.Val("s", "k"); ok {
+		t.Errorf("Val(s,k) = (%q,true), want not found", v)
+	}
+	if !cfg.Exists("s", "k") {
+		t.Errorf("Exists(s,k) = false, want true")
 	}
 }
 
@@ -151,21 +154,14 @@ func TestCoverageLoadValueNilSection(t *testing.T) {
 	}
 }
 
-// pushRaw promotes an empty (nil) lines slice to [""] before appending.
-func TestCoveragePushRawEmptyLines(t *testing.T) {
+// pushRaw leaves an undef (nil) value untouched, like Perl's push.
+func TestCoveragePushRawNilValue(t *testing.T) {
 	c := New()
 	s := &section{name: "s"}
 	p := &param{name: "k", val: value{lines: nil, isMulti: false}}
 	c.pushRaw(s, p, []string{"x"})
-	want := []string{"", "x"}
-	if !sliceEq(p.val.lines, want) {
-		t.Errorf("pushRaw empty-lines: p.val.lines = %v, want %v", p.val.lines, want)
-	}
-	if !p.val.isMulti {
-		t.Errorf("pushRaw should mark the value multi")
-	}
-	if !p.hasEOT || p.eot != "EOT" {
-		t.Errorf("pushRaw should set the default EOT marker, got hasEOT=%v eot=%q", p.hasEOT, p.eot)
+	if !p.val.isNil() || p.val.isMulti || p.hasEOT || p.touched {
+		t.Errorf("pushRaw on undef should be a no-op, got %+v", p)
 	}
 }
 
@@ -184,20 +180,14 @@ func TestCoveragePushValPHPCompat(t *testing.T) {
 	}
 }
 
-// PushVal promotes an empty lines slice to [""] before appending, the way
-// pushRaw does. We set up the empty-lines param manually since the public API
-// always yields a non-empty scalar.
-func TestCoveragePushValEmptyLines(t *testing.T) {
+// PushVal refuses an undef (nil) value with ErrNotFound, like Perl's push.
+func TestCoveragePushValNilValue(t *testing.T) {
 	c := New()
 	c.AddSection("s")
 	s := c.sectionOf("s")
 	s.addParam(&param{name: "k", val: value{lines: nil}})
-	if err := c.PushVal("s", "k", "x"); err != nil {
-		t.Fatalf("PushVal: %v", err)
-	}
-	vs, _ := c.Vals("s", "k")
-	if !sliceEq(vs, []string{"", "x"}) {
-		t.Errorf("PushVal empty-lines Vals = %v, want [\"\" x]", vs)
+	if err := c.PushVal("s", "k", "x"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("PushVal = %v, want ErrNotFound", err)
 	}
 }
 
