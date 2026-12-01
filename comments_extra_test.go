@@ -89,10 +89,9 @@ func TestSetParameterComment_PHPCompatStripTail(t *testing.T) {
 	}
 }
 
-// SetParameterTrailingComment returns ErrNotFound when the parameter doesn't
-// exist, ErrEmptyArg when sect/parm are empty, and is a no-op when the comment
-// is empty.
-func TestSetParameterTrailingComment_ErrorAndNoop(t *testing.T) {
+// SetParameterTrailingComment returns ErrNotFound for a missing parameter,
+// ErrEmptyArg for empty names, and clears the comment with an empty string.
+func TestSetParameterTrailingComment_ErrorsAndClear(t *testing.T) {
 	cfg := New()
 	cfg.NewVal("S", "p", "v")
 
@@ -108,9 +107,14 @@ func TestSetParameterTrailingComment_ErrorAndNoop(t *testing.T) {
 			t.Errorf("SetParameterTrailingComment(%q,%q,%q) = %v, want ErrEmptyArg", args.s, args.p, args.c, err)
 		}
 	}
-	// Empty comment -> no-op, nil.
+	if err := cfg.SetParameterTrailingComment("S", "p", "previous comment"); err != nil {
+		t.Fatal(err)
+	}
 	if err := cfg.SetParameterTrailingComment("S", "p", ""); err != nil {
 		t.Errorf("SetParameterTrailingComment(S,p,\"\") = %v, want nil", err)
+	}
+	if got, ok := cfg.GetParameterTrailingComment("S", "p"); !ok || got != "" {
+		t.Errorf("GetParameterTrailingComment(S,p) = (%q,%v), want (\"\",true)", got, ok)
 	}
 }
 

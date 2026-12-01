@@ -1,6 +1,9 @@
 package inifiles
 
-import "strings"
+import (
+	"strings"
+	"unicode/utf8"
+)
 
 // param holds a single ordered parameter within a section.
 type param struct {
@@ -117,16 +120,12 @@ func markupComments(comments []string, commentChar rune, allowedRunes []rune) []
 // lineStartsWithComment reports whether line, after optional leading
 // whitespace, begins with one of the allowed comment runes.
 func lineStartsWithComment(line string, allowed map[rune]struct{}) bool {
-	i := 0
-	for i < len(line) {
-		r := rune(line[i])
-		if r != ' ' && r != '\t' {
-			_, exists := allowed[r]
-			return exists
-		}
-		i++
+	for len(line) > 0 && isInlineSpace(line[0]) {
+		line = line[1:]
 	}
-	return false
+	r, width := utf8.DecodeRuneInString(line)
+	_, exists := allowed[r]
+	return exists && (r != utf8.RuneError || width > 1)
 }
 
 // joinCommentLines joins comment lines with newline (mirrors Perl _return_comment

@@ -1,7 +1,6 @@
 package inifiles
 
 import (
-	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -12,13 +11,13 @@ import (
 // WriteTo writes the configuration to w using the detected line ending (or
 // "\n" when none). It returns the number of bytes written.
 func (c *Config) WriteTo(w io.Writer) (int64, error) {
-	return c.writeTo(w, false)
+	return c.writeTo(w, false, c.ors())
 }
 
 // WriteToDelta writes only sections/parameters touched locally (plus deletion
 // tombstones), producing a delta file suitable for re-applying atop an import.
 func (c *Config) WriteToDelta(w io.Writer) (int64, error) {
-	return c.writeTo(w, true)
+	return c.writeTo(w, true, c.ors())
 }
 
 // WriteFile writes the configuration to path atomically (temp file + rename)
@@ -106,11 +105,10 @@ func (c *Config) ensureEndComment(endComment string) string {
 	return " " + string(c.opts.CommentChar) + " " + endComment
 }
 
-func (c *Config) writeTo(w io.Writer, delta bool) (int64, error) {
+func (c *Config) writeTo(w io.Writer, delta bool, ors string) (int64, error) {
 	if err := validateCommentChars(c.opts.CommentChar, c.opts.AllowedCommentChars); err != nil {
 		return 0, err
 	}
-	ors := c.ors()
 	var b strings.Builder
 
 	list := c.sections
@@ -119,6 +117,7 @@ func (c *Config) writeTo(w io.Writer, delta bool) (int64, error) {
 	}
 
 	position := 0
+	wroteSection := false
 	for _, s := range list {
 		if delta && s.deleted {
 			// v{$sect} undefined: emit a deletion marker in delta mode.
@@ -139,10 +138,11 @@ func (c *Config) writeTo(w io.Writer, delta bool) (int64, error) {
 			b.WriteString(cm)
 			b.WriteString(ors)
 		}
-		if !(c.fallbackUsed && s.name == c.fallback) {
+		if wroteSection || !(c.fallbackUsed && s.name == c.fallback) {
 			b.WriteString("[" + s.name + "]")
 			b.WriteString(ors)
 		}
+		wroteSection = true
 		params := s.params
 		if delta {
 			params = s.myParms
@@ -181,10 +181,10 @@ func (c *Config) writeTo(w io.Writer, delta bool) (int64, error) {
 	}
 
 	out := b.String()
-	if runtime.GOOS == "windows" {
-		out = strings.ReplaceAll(out, "\n", "\r\n")
-	}
 	n, err := io.WriteString(w, out)
+	if err == nil && n < len(out) {
+		err = io.ErrShortWrite
+	}
 	return int64(n), err
 }
 
@@ -222,7 +222,7 @@ func (c *Config) writeParam(b *strings.Builder, p *param, ors string) {
 
 func (c *Config) calcEOTMark(p *param, vals []string) string {
 	mark := "EOT"
-	if p.hasEOT {
+	if p.hasEOT && p.eot != "" && p.eot != "0" {
 		mark = p.eot
 	}
 	joined := strings.Join(vals, " ")
@@ -237,21 +237,22 @@ func (c *Config) writeFileTo(path string, delta bool) error {
 	// Mirror Perl's _write_config_to_filename: if the destination exists but is
 	// not writable, refuse to write. (The subsequent atomic temp+rename would
 	// otherwise bypass a read-only destination's mode.)
-	if _, err := os.Stat(path); err == nil {
+	mode := c.fileMode
+	if info, err := os.Stat(path); err == nil {
 		w, werr := os.OpenFile(path, os.O_WRONLY, 0)
 		if werr != nil {
 			return werr
 		}
 		_ = w.Close()
+		if mode == 0 {
+			mode = info.Mode().Perm()
+		}
 	}
 
 	dir := filepath.Dir(path)
 	if dir == "" {
 		dir = "."
 	}
-	// Ensure the recorded file mode is set from an existing target.
-	c.ensureDirStat(path)
-
 	tmp, err := os.CreateTemp(dir, "temp.ini-*")
 	if err != nil {
 		return err
@@ -262,9 +263,19 @@ func (c *Config) writeFileTo(path string, delta bool) error {
 		os.Remove(tmpName)
 	}
 
-	if _, err := c.writeTo(tmp, delta); err != nil {
+	ors := c.ors()
+	if runtime.GOOS == "windows" && ors == "\n" {
+		ors = "\r\n"
+	}
+	if _, err := c.writeTo(tmp, delta, ors); err != nil {
 		cleanup()
 		return err
+	}
+	if mode != 0 {
+		if err := tmp.Chmod(mode); err != nil {
+			cleanup()
+			return err
+		}
 	}
 	if err := tmp.Close(); err != nil {
 		os.Remove(tmpName)
@@ -274,22 +285,6 @@ func (c *Config) writeFileTo(path string, delta bool) error {
 		os.Remove(tmpName)
 		return err
 	}
-	if c.fileMode != 0 {
-		_ = os.Chmod(path, c.fileMode)
-	}
+	c.fileMode = mode
 	return nil
 }
-
-func (c *Config) ensureDirStat(path string) error {
-	if c.fileMode != 0 {
-		return nil
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil
-	}
-	c.fileMode = info.Mode().Perm()
-	return nil
-}
-
-var _ = errors.New

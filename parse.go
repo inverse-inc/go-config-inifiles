@@ -3,6 +3,7 @@ package inifiles
 import (
 	"bytes"
 	"regexp"
+	"unicode/utf8"
 )
 
 var (
@@ -110,10 +111,7 @@ func (c *Config) parseLoop(ps *parserState) bool {
 
 func isBlank(line string) bool {
 	for i := 0; i < len(line); i++ {
-		switch line[i] {
-		case ' ', '\t', '\r':
-			continue
-		default:
+		if !isInlineSpace(line[i]) && line[i] != '\r' {
 			return false
 		}
 	}
@@ -146,6 +144,7 @@ func (c *Config) newSection(ps *parserState, name string) {
 	if s := c.sectionOf(name); s != nil {
 		// Attach pending comments (verbatim, they already have leaders).
 		if len(ps.pending) > 0 {
+			c.touchSection(s)
 			s.comments = append([]string(nil), ps.pending...)
 		}
 	}
@@ -168,8 +167,6 @@ func (c *Config) paramAssignment(ps *parserState, parm, value string) bool {
 		if c.fallback != "" {
 			ps.currSect = c.fallback
 			c.fallbackUsed = true
-			// Ensure the fallback section exists (mirrors newval's AddSection).
-			c.AddSection(ps.currSect)
 		} else {
 			c.errs.add(ps.idx, "parameter found outside a section")
 			return false
@@ -182,11 +179,12 @@ func (c *Config) paramAssignment(ps *parserState, parm, value string) bool {
 	hasEOT := false
 
 	if rest, ok := hereDocMarker(value); ok {
+		startLine := ps.idx
 		eotmark = rest
 		hasEOT = true
 		ok := c.readHereDoc(ps, eotmark, &vals)
 		if !ok {
-			c.errs.add(ps.idx, `no end marker ("`+eotmark+`") found`)
+			c.errs.add(startLine, `no end marker ("`+eotmark+`") found`)
 			return false
 		}
 	} else {
@@ -199,6 +197,8 @@ func (c *Config) paramAssignment(ps *parserState, parm, value string) bool {
 		vals = []string{ps.currVal}
 	}
 
+	// Ensure the section exists for loose keys and after negative deltas.
+	c.AddSection(ps.currSect)
 	c.loadValue(ps, vals, eotmark, hasEOT)
 	return true
 }
@@ -242,12 +242,14 @@ func (c *Config) processContinue(ps *parserState, val *string) {
 // splitTrailingComment splits value into (value, trailingComment) at the first
 // allowed comment char, mirroring /(.*?)\s*[$allCmt]\s*(.*)$/.
 func splitTrailingComment(val string, allowed map[rune]struct{}) (string, string) {
-	// Find first index of an allowed comment rune (after a non-empty value).
-	for i := 0; i < len(val); i++ {
-		r := rune(val[i])
+	for i, r := range val {
 		if _, exist := allowed[r]; exist {
+			_, width := utf8.DecodeRuneInString(val[i:])
+			if r == utf8.RuneError && width == 1 {
+				continue
+			}
 			left := val[:i]
-			right := val[i+1:]
+			right := val[i+width:]
 			// strip trailing whitespace of left
 			left = trimTrailingWhitespace(left)
 			// strip leading whitespace of right
@@ -260,17 +262,21 @@ func splitTrailingComment(val string, allowed map[rune]struct{}) (string, string
 
 func trimTrailingWhitespace(s string) string {
 	i := len(s)
-	for i > 0 && (s[i-1] == ' ' || s[i-1] == '\t') {
+	for i > 0 && isInlineSpace(s[i-1]) {
 		i--
 	}
 	return s[:i]
 }
 func trimLeadingWhitespace(s string) string {
 	i := 0
-	for i < len(s) && (s[i] == ' ' || s[i] == '\t') {
+	for i < len(s) && isInlineSpace(s[i]) {
 		i++
 	}
 	return s[i:]
+}
+
+func isInlineSpace(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\f' || b == '\v'
 }
 
 // loadValue pushes or replaces per the Perl _ReadConfig_load_value rule, then
@@ -307,21 +313,23 @@ func (c *Config) loadValue(ps *parserState, vals []string, eotmark string, hasEO
 
 // newvalRaw creates or overwrites a parameter within section s.
 func (c *Config) newvalRaw(s *section, parm string, vals []string) {
-	if s.param(parm) != nil {
-		s.deleteParam(parm)
+	p := s.param(parm)
+	if p == nil {
+		p = &param{name: parm}
+		s.addParam(p)
 	}
-	p := &param{name: parm, val: singleValue("")}
 	if len(vals) > 1 {
 		p.val = multiValue(vals)
-		p.eot = "EOT"
-		p.hasEOT = true
+		if !p.hasEOT {
+			p.eot = "EOT"
+			p.hasEOT = true
+		}
 	} else if len(vals) == 1 {
 		p.val = singleValue(vals[0])
 	} else {
 		// No values (an empty here-doc): Perl's `shift @val` stores undef.
 		p.val = value{}
 	}
-	s.addParam(p)
 	c.touchParam(s, p)
 }
 

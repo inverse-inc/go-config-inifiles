@@ -21,7 +21,8 @@ type Options struct {
 
 	// Fallback is the section into which parameters appearing before any
 	// section header are filed. Without it, such parameters are a parse
-	// error. The fallback section header is suppressed on write when used.
+	// error. When used, its header is omitted on write if it is the first
+	// section in the output.
 	Fallback string
 
 	// NoCase lowercases section and parameter keys (values keep original

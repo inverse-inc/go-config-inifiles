@@ -5,8 +5,9 @@
 A Go port of the Perl [Config::IniFiles](https://metacpan.org/release/Config-IniFiles)
 module for reading and writing `.ini`-style configuration files.
 
-The goal is behavioral parity: the same INI dialect is accepted/produced and
-the same round-trip-preservation guarantees hold, with an idiomatic Go API.
+The port targets file-format and behavioral compatibility with
+[Config::IniFiles 3.003000](https://metacpan.org/release/SHLOMIF/Config-IniFiles-3.003000)
+through an idiomatic Go API.
 
 ## Features ported
 
@@ -15,7 +16,8 @@ the same round-trip-preservation guarantees hold, with an idiomatic Go API.
   marker selection
 - Backslash line continuation (`-allowcontinue`)
 - Trailing (end-of-line) comments (`-handle_trailing_comment`)
-- Verbatim comment, blank-line-on-write, and ordering preservation
+- Verbatim full-line comments, ordered sections and parameters, and a blank
+  line between sections on output
 - Line-ending detection and round-trip (`\n`, `\r`, `\r\n`, `\x15`)
 - UTF-8 BOM stripping on the first line
 - Case-insensitive mode (`-nocase`)
@@ -24,7 +26,8 @@ the same round-trip-preservation guarantees hold, with an idiomatic Go API.
 - Negative deltas (`; [sect] is deleted` / `; parm is deleted`)
 - `-nomultiline` output, `-php_compat`, `-allowempty`
 - Groups derived from section names (`Group Section Member`)
-- Atomic file writes (temp file + rename) honoring the recorded file mode
+- Atomic file writes (temp file + rename) preserving source permissions
+  unless overridden with `SetWriteMode`
 - Refusal to write to a read-only destination
 
 ## Quick start
@@ -66,20 +69,30 @@ This port replaces Perl-only constructs with idiomatic Go:
   and `Vals` (slice).
 - Errors use returned `error`s; accumulated parse errors are available via
   `Config.Errors() []ParseError`.
-- `-file` accepts an `io.Reader`, `string` path, or `*os.File`; in-memory
-  configs use `NewFromBytes`. As with Perl's `ReadConfig` on a filehandle or
-  scalar ref, `Reload` re-parses the retained reader/byte contents when no
-  file name is set.
+- Use `NewFromFile` for a path, `NewFromReader` for an `io.Reader` such as an
+  `*os.File`, or `NewFromBytes` for in-memory input. `Reload` reopens a named
+  file or re-parses the bytes captured by the reader or byte constructor.
 
-## Dropped / approximated Perl behaviors
+## Compatibility differences
 
 - **Taint mode** (Perl `-T`) has no Go equivalent; the taint-only assertions of
   tests 17 are dropped. (Their non-taint assertions are covered elsewhere.)
 - **`OutputConfig()`** (writing to Perl's globally-selected filehandle) has no
   Go equivalent; use `WriteTo(io.Writer)`.
-- **`-allowedcommentchars`** is interpreted as a set of runes (printed,
-  non-alphanumeric, non-`[]:=`) rather than a raw regex character-class body —
-  identical observable behavior for all documented inputs.
+- **Comment characters** are supplied as literal runes with
+  `WithCommentChar` and `WithAllowedCommentChars`. The Go parser requires
+  printable punctuation or symbols and reserves `[`, `]`, `:`, and `=`.
+- **Value and comment setters** follow the Go API's empty-argument rules.
+  `NewVal` and `SetVal` with no values store an empty string. Setting a comment
+  on a missing section or parameter can create that section or parameter.
+- **Mixed line endings** are accepted on read and normalized to the detected
+  first line ending on write. `WriteTo` writes that ending directly. On
+  Windows, `WriteFile` uses CRLF for LF output.
+- **Fallback sections** can acquire an explicit header on write if another
+  section precedes them. This keeps their parameters in the right section on
+  reload.
+- **Section copies** include all copied values in delta output, including
+  values inherited by the source section.
 - **Array-context assignment** (`$ini{s} = @arr` assigning the element count)
   has no Go equivalent and is not reproduced.
 

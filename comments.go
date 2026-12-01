@@ -13,7 +13,7 @@ func (c *Config) SetSectionComment(sect string, comments ...string) (int, error)
 	}
 	c.AddSection(sect)
 	s := c.sectionOf(sect)
-	s.touched = true
+	c.touchSection(s)
 	s.comments = c.markup(comments)
 	return len(s.comments), nil
 }
@@ -39,7 +39,7 @@ func (c *Config) DeleteSectionComment(sect string) error {
 	if s == nil {
 		return nil
 	}
-	s.touched = true
+	c.touchSection(s)
 	s.comments = nil
 	return nil
 }
@@ -57,10 +57,7 @@ func (c *Config) SetParameterComment(sect, parm string, comments ...string) (int
 	}
 	p := c.findParam(sect, parm)
 	if p == nil {
-		// Perl allows setting a comment for a non-existing parameter; create
-		// the param-less comment by ensuring the section/param exist? Perl
-		// stores pCMT even if the param doesn't exist. We need a param entry to
-		// hold the comment, so create it with an empty (nil) value marker.
+		// Go represents comments on missing parameters with an empty value.
 		c.AddSection(sect)
 		s := c.sectionOf(sect)
 		name := c.caseify(parm)
@@ -68,11 +65,11 @@ func (c *Config) SetParameterComment(sect, parm string, comments ...string) (int
 			name = stripPHPTailArray(name)
 		}
 		if s.param(name) == nil {
-			s.addParam(&param{name: name, touched: true, val: singleValue("")})
+			s.addParam(&param{name: name, val: singleValue("")})
 		}
 		p = s.param(name)
 	}
-	p.touched = true
+	c.touchParam(c.sectionOf(sect), p)
 	p.comments = c.markup(comments)
 	return len(p.comments), nil
 }
@@ -94,29 +91,26 @@ func (c *Config) DeleteParameterComment(sect, parm string) error {
 		return ErrEmptyArg
 	}
 	p := c.findParam(sect, parm)
-	if p == nil {
+	if p == nil || len(p.comments) == 0 {
 		return nil
 	}
-	p.touched = true
+	c.touchParam(c.sectionOf(sect), p)
 	p.comments = nil
 	return nil
 }
 
 // SetParameterTrailingComment sets the end-of-line comment for sect.parm. The
 // parameter must exist; a missing parameter returns ErrNotFound. An empty sect
-// or parm returns ErrEmptyArg. An empty cmt is a no-op (returns nil).
+// or parm returns ErrEmptyArg. An empty cmt clears the comment.
 func (c *Config) SetParameterTrailingComment(sect, parm, cmt string) error {
 	if sect == "" || parm == "" {
 		return ErrEmptyArg
-	}
-	if cmt == "" {
-		return nil
 	}
 	p := c.findParam(sect, parm)
 	if p == nil {
 		return ErrNotFound
 	}
-	p.touched = true
+	c.touchParam(c.sectionOf(sect), p)
 	p.trailing = cmt
 	return nil
 }

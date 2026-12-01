@@ -1,9 +1,8 @@
 package inifiles
 
 // SetParameterEOT sets the here-doc terminator marker for the parameter.
-// Once set, the parameter serializes as a here-doc block on write. An empty
-// sect, parm, or eot returns ErrEmptyArg. A missing parameter returns
-// ErrNotFound.
+// The marker is used when the parameter serializes as a here-doc. An empty
+// sect, parm, or eot returns ErrEmptyArg. A missing parameter returns ErrNotFound.
 func (c *Config) SetParameterEOT(sect, parm, eot string) error {
 	if sect == "" || parm == "" || eot == "" {
 		return ErrEmptyArg
@@ -12,7 +11,7 @@ func (c *Config) SetParameterEOT(sect, parm, eot string) error {
 	if p == nil {
 		return ErrNotFound
 	}
-	p.touched = true
+	c.touchParam(c.sectionOf(sect), p)
 	p.eot = eot
 	p.hasEOT = true
 	return nil
@@ -47,7 +46,7 @@ func (c *Config) DeleteParameterEOT(sect, parm string) error {
 	if p == nil {
 		return nil
 	}
-	p.touched = true
+	c.touchParam(c.sectionOf(sect), p)
 	p.eot = ""
 	p.hasEOT = false
 	return nil

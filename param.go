@@ -88,8 +88,9 @@ func (c *Config) findParam(sect, parm string) *param {
 }
 
 // NewVal creates sect.parm with the given values, creating the section if
-// needed. If multiple values are given the parameter is multi-valued (here-doc
-// on output). An empty sect or parm returns ErrEmptyArg.
+// needed. Replacing an existing parameter preserves its position and metadata.
+// Multiple values are written as a here-doc by default. An empty sect or parm
+// returns ErrEmptyArg.
 func (c *Config) NewVal(sect, parm string, vals ...string) error {
 	if sect == "" || parm == "" {
 		return ErrEmptyArg
@@ -100,26 +101,10 @@ func (c *Config) NewVal(sect, parm string, vals ...string) error {
 	if c.opts.PHPCompat {
 		name = stripPHPTailArray(name)
 	}
-	if s.param(name) == nil {
-		s.addParam(&param{name: name})
-	} else {
-		// Replace existing (mirrors newval overwriting in-file/imported value).
-		s.deleteParam(name)
-		s.addParam(&param{name: name})
+	if len(vals) == 0 {
+		vals = []string{""}
 	}
-	p := s.param(name)
-	c.touchParam(s, p)
-	if len(vals) > 1 {
-		p.val = multiValue(vals)
-		if !p.hasEOT {
-			p.eot = "EOT"
-			p.hasEOT = true
-		}
-	} else if len(vals) == 1 {
-		p.val = singleValue(vals[0])
-	} else {
-		p.val = singleValue("")
-	}
+	c.newvalRaw(s, name, vals)
 	return nil
 }
 

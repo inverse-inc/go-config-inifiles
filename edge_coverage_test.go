@@ -967,40 +967,6 @@ func TestHandleCommentParamDelete(t *testing.T) {
 	}
 }
 
-// --- ensureDirStat edge cases ---
-
-func TestEnsureDirStatNoFileMode(t *testing.T) {
-	cfg := New()
-	// When fileMode is 0 and the path doesn't exist, ensureDirStat is a no-op.
-	_ = cfg.ensureDirStat("/no/such/path")
-	if cfg.fileMode != 0 {
-		t.Errorf("fileMode = %o, want 0 after stat of missing file", cfg.fileMode)
-	}
-}
-
-func TestEnsureDirStatExistingFile(t *testing.T) {
-	dir := t.TempDir()
-	path := dir + "/c.ini"
-	if err := writeFile(path, "[s]\nk=v\n", 0640); err != nil {
-		t.Fatal(err)
-	}
-	cfg := New()
-	_ = cfg.ensureDirStat(path)
-	if cfg.fileMode != 0640 {
-		t.Errorf("fileMode = %o, want 0640", cfg.fileMode)
-	}
-}
-
-func TestEnsureDirStatAlreadySet(t *testing.T) {
-	cfg := New()
-	cfg.fileMode = 0777
-	// When fileMode is already set, ensureDirStat returns immediately.
-	_ = cfg.ensureDirStat("/no/such/path")
-	if cfg.fileMode != 0777 {
-		t.Errorf("fileMode changed to %o, want 0777", cfg.fileMode)
-	}
-}
-
 // --- model.go edge cases ---
 
 func TestDeepCopySectionPreservesParams(t *testing.T) {

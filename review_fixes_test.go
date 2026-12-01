@@ -13,7 +13,7 @@ import (
 func TestParseErrorLineNumberNotDuplicated(t *testing.T) {
 	cases := map[string]struct{ src, want string }{
 		"outside section": {"x=1\n", "1: parameter found outside a section"},
-		"no end marker":   {"[s]\np=<<EOT\nline\n", `3: no end marker ("EOT") found`},
+		"no end marker":   {"[s]\np=<<EOT\nline\n", `2: no end marker ("EOT") found`},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

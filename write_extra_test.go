@@ -58,8 +58,7 @@ func TestWriteFile_NonexistentDir(t *testing.T) {
 	}
 }
 
-// ensureDirStat records the existing target's mode when no explicit mode was
-// set; a subsequent WriteFile preserves that mode.
+// WriteFile preserves the existing target's mode when no mode was recorded.
 func TestWriteFile_PreservesExistingMode(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("running as root; mode preservation check is unreliable")
@@ -69,10 +68,7 @@ func TestWriteFile_PreservesExistingMode(t *testing.T) {
 	if err := os.WriteFile(p, []byte("[Old]\nk=v\n"), 0640); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := NewFromFile(p)
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg := New()
 	cfg.NewVal("S", "k", "v")
 	if err := cfg.WriteFile(p); err != nil {
 		t.Fatalf("WriteFile: %v", err)
@@ -83,6 +79,32 @@ func TestWriteFile_PreservesExistingMode(t *testing.T) {
 	}
 	if info.Mode().Perm() != 0640 {
 		t.Errorf("perm after WriteFile = %o, want 0640", info.Mode().Perm())
+	}
+}
+
+func TestWriteFile_UsesSourceModeForNewPath(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "source.ini")
+	if err := os.WriteFile(source, []byte("[s]\np=v\n"), 0640); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := NewFromFile(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.GetWriteMode(); got != 0640 {
+		t.Errorf("GetWriteMode() = %o, want 0640", got)
+	}
+	out := filepath.Join(dir, "copy.ini")
+	if err := cfg.WriteFile(out); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0640 {
+		t.Errorf("copy mode = %o, want 0640", got)
 	}
 }
 

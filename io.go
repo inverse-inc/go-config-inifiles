@@ -66,9 +66,17 @@ func (c *Config) Reload() error {
 	return c.readFromFile(f)
 }
 
-// readFromFile opens the path and reads it (atomic with mode detection).
+// readFromFile reads an open source and records its permissions on success.
 func (c *Config) readFromFile(f *os.File) error {
-	return c.readFromReader(f)
+	if err := c.readFromReader(f); err != nil {
+		return err
+	}
+	if c.fileMode == 0 {
+		if info, err := f.Stat(); err == nil && info.Mode().IsRegular() {
+			c.fileMode = info.Mode().Perm()
+		}
+	}
+	return nil
 }
 
 func (c *Config) readFromReader(r io.Reader) error {

@@ -95,7 +95,7 @@ func (c *Config) DeleteSection(sect string) error {
 }
 
 // CopySection copies old into newName (no overwrite). When includeGroup is
-// true, group members of old are recursively copied to counterparts with the
+// true, group members of old are copied to counterparts with the
 // name prefix replaced; existing counterparts are skipped and the rest of the
 // group is still copied. An empty old or newName returns ErrEmptyArg. A missing
 // old section returns ErrNotFound. An existing destination returns
@@ -112,34 +112,27 @@ func (c *Config) CopySection(old, newName string, includeGroup bool) error {
 	if _, ok := c.sectIdx[newNameC]; ok {
 		return ErrAlreadyExists
 	}
-	return c.copySectionInternal(src, newNameC, old, newName, includeGroup)
-}
-
-// copySectionInternal performs the copy assuming src is non-nil and the
-// destination does not exist. It recurses into group members, skipping any
-// counterpart whose destination already exists (continue copying the rest).
-func (c *Config) copySectionInternal(src *section, newNameC, old, newName string, includeGroup bool) error {
-	dst := deepCopySection(src)
-	dst.name = newNameC
-	dst.imported = false
-	dst.touched = false
-	c.addSectionInternal(dst, true)
+	c.copySectionInternal(src, newNameC)
 	if includeGroup {
-		for _, member := range c.GroupMembers(old) {
-			repl := copySectionPrefix(member, old, newName)
-			// Skip counterparts whose destination already exists; continue
-			// with the remaining group members.
-			if c.sectionOf(repl) != nil {
-				continue
-			}
-			if msrc := c.sectionOf(member); msrc == nil {
-				continue
-			} else {
-				_ = c.copySectionInternal(msrc, c.caseify(repl), member, repl, true)
+		for _, member := range c.GroupMembers(src.name) {
+			name := copySectionPrefix(member, src.name, newNameC)
+			if memberSrc := c.sectionOf(member); memberSrc != nil && !c.SectionExists(name) {
+				c.copySectionInternal(memberSrc, name)
 			}
 		}
 	}
 	return nil
+}
+
+// copySectionInternal copies src to an unused section name.
+func (c *Config) copySectionInternal(src *section, name string) {
+	dst := deepCopySection(src)
+	dst.name = name
+	dst.imported = false
+	c.addSectionInternal(dst, true)
+	for _, p := range dst.params {
+		c.touchParam(dst, p)
+	}
 }
 
 // RenameSection copies old to new and then deletes old.
