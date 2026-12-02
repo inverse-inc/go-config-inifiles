@@ -48,6 +48,124 @@ if err := cfg.WriteFile("config.ini"); err != nil { log.Fatal(err) }
 Constructors: `NewFromFile(path, opts...)`, `NewFromReader(r, opts...)`,
 `NewFromBytes(b, opts...)`, `New(opts...)`.
 
+### Read and write structs
+
+Map a flat struct to a section using `ReadStruct` and `WriteStruct`.
+
+```go
+type ServerSettings struct {
+    Host    string `ini:"hostname"`
+    Port    uint16 `json:"port"`
+    Debug   bool
+    Session string `ini:"-"`
+}
+
+cfg, err := inifiles.NewFromFile("config.ini")
+if err != nil { log.Fatal(err) }
+
+settings := ServerSettings{Port: 8080}
+if err := cfg.ReadStruct("server", &settings); err != nil { log.Fatal(err) }
+
+settings.Debug = true
+if err := cfg.WriteStruct("server", settings); err != nil { log.Fatal(err) }
+if err := cfg.Rewrite(); err != nil { log.Fatal(err) }
+```
+
+Exported fields use the first available name from `ini:"name"`,
+`json:"name"`, or the Go field name. Use `ini:"-"` to skip a field, or
+`json:"-"` when there is no INI override. JSON options such as `omitempty`
+are ignored, so `json:"port,omitempty"` uses the key `port` even when the
+value is zero.
+
+Supported field types are strings, booleans, signed and unsigned integers,
+and floats, including named types with those underlying types. Arrays and
+slices of these types use comma-separated values by default. Set `ini_sep`
+to a single printable, non-whitespace character to use a different separator.
+
+```go
+type ServerLists struct {
+    Ports []uint16  `json:"ports" ini_sep:","`
+    Hosts [2]string `ini:"hosts" ini_sep:"|"`
+}
+```
+
+`ports=80, 443` reads as two numbers, and `hosts=localhost | backup`
+reads as two host names. Whitespace around items is trimmed on read and
+write. A fixed-length array requires exactly its declared number of items.
+An empty INI value represents an empty slice. Writing rejects a slice
+containing a single empty string, or any item containing its separator or
+an embedded line break. Values follow the usual INI syntax and config options.
+
+`ReadStruct` uses the configured default section and keeps the current field
+value when a key is missing. `WriteStruct` updates the in-memory config,
+including fields with zero values. Use `WriteFile` or `Rewrite` to save it.
+
+#### Numbered keys
+
+Set `ini_indexed:"true"` on a slice or array to store one item per key.
+Use `ini` or `json` to set the key prefix.
+
+```go
+type Auth struct {
+    Actions []string `ini:"action" ini_indexed:"true"`
+}
+```
+
+```ini
+[section]
+action.0=value0
+action.1=value1
+```
+
+Use `ini_indexed:"no-dot"` for keys such as `action0` and `action1`.
+
+```go
+type Auth struct {
+    Actions []string `ini:"action" ini_indexed:"no-dot"`
+}
+```
+
+```ini
+[section]
+action0=value0
+action1=value1
+```
+
+Indices start at zero and must be consecutive. `ReadStruct` orders items
+by index regardless of their order in the file. A list in the requested
+section takes precedence over a list in the default section. Writing a
+shorter list removes its old higher-numbered keys. An empty list is written
+as `action=`, which also overrides a default list.
+
+#### Custom value formats
+
+Implement `inifiles.Marshaler` and `inifiles.Unmarshaler` on a field type
+to control its INI representation. For example, with `strconv` imported,
+an `ID` field of type `HexID` stores decimal 255 as `ID=ff`.
+
+```go
+type HexID uint64
+
+func (id HexID) MarshalINI() (string, error) {
+    return strconv.FormatUint(uint64(id), 16), nil
+}
+
+func (id *HexID) UnmarshalINI(raw string) error {
+    value, err := strconv.ParseUint(raw, 16, 64)
+    if err != nil {
+        return err
+    }
+    *id = HexID(value)
+    return nil
+}
+```
+
+The methods also work on list items. A named array or slice can implement
+the methods for the entire field. Setting `ini_sep` or enabling `ini_indexed`
+selects item-by-item encoding and decoding. During reads, `UnmarshalINI`
+receives a fresh value for each key found. During writes, a nil pointer field
+with a custom marshaler returns an error.
+
 ### Options (functional)
 
 `WithDefault`, `WithFallback`, `WithNoCase`, `WithNoMultiline`,
